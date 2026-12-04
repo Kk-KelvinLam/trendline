@@ -40099,21 +40099,7 @@
     "families": {
       "shared": [
         {
-          "ticker": "BRK-B",
-          "side": 1,
-          "action": "做多",
-          "shares": 13,
-          "entry": 571.8365424911932,
-          "tp": 575.96,
-          "sl": 563.6890424911932,
-          "notional_usd": 7433.8750523855115,
-          "weight": 0.11385435772722982,
-          "score": 0.506100952292954,
-          "dvol_rank": 22,
-          "mae_rank": 11
-        },
-        {
-          "ticker": "CB",
+          "ticker": "AES",
           "side": -1,
           "action": "做空",
           "shares": 517,
@@ -40141,7 +40127,7 @@
           "mae_rank": 14
         },
         {
-          "ticker": "PG",
+          "ticker": "BAC",
           "side": -1,
           "action": "做空",
           "shares": 111,
