@@ -220,9 +220,9 @@
       "universe_source": "S&P 500 · Wikipedia 2026-09-12"
     },
     {
-      "ticker": "AMZN",
-      "name": "Consumer Discretionary",
-      "sector": "Consumer Discretionary",
+      "ticker": "MSFT",
+      "name": "Information Technology",
+      "sector": "Information Technology",
       "model_family": "shared",
       "dvol_rank": 9,
       "mae_rank": 407,
@@ -772,7 +772,7 @@
       "universe_source": "S&P 500 · Wikipedia 2026-09-12"
     },
     {
-      "ticker": "UNH",
+      "ticker": "JNJ",
       "name": "Health Care",
       "sector": "Health Care",
       "model_family": "shared",
@@ -4571,7 +4571,7 @@
       "name": "Information Technology",
       "sector": "Information Technology",
       "model_family": "shared",
-      "dvol_rank": 14,
+      "dvol_rank": 11,
       "mae_rank": 509,
       "mae_score": 0.05402803591878194,
       "dollar_volume": 5816982149.0,
@@ -5119,7 +5119,7 @@
       "universe_source": "S&P 500 · Wikipedia 2026-09-12"
     },
     {
-      "ticker": "LRCX",
+      "ticker": "LITE",
       "name": "Information Technology",
       "sector": "Information Technology",
       "model_family": "shared",
