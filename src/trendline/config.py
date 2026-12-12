@@ -107,8 +107,9 @@ PAPER_MAX_NAME_RISK = 0.006
 PAPER_FAMILY = "shared"
 ATR_SL_MULT = 1.0
 # Paper ledger: only open if the trigger prints before this NY time (bar start).
-# Management (TP/SL/close) after fill can continue through the RTH close.
-PAPER_ENTRY_CUTOFF_ET = (12, 30)
+# First 30 minutes of RTH: bars starting 09:30–09:55 ET. Management (SL/close)
+# after fill can continue through the RTH close. No take-profit.
+PAPER_ENTRY_CUTOFF_ET = (10, 0)
 
 PAPER_PLAN_HISTORY_DAYS = 3  # keep planned snapshots on the last N realized days
 

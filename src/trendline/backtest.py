@@ -386,7 +386,7 @@ def simulate_trades(
     overall_beats: bool | None = None,
     family: str = "shared",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Fade: touch predicted High/Low, TP at prior close. Conservative OHLC fill.
+    """Fade: touch predicted High/Low; no TP; SL kept. Conservative OHLC fill.
 
     Gate on High/Low beating ATR (beats_range), not Close direction.
 
@@ -445,7 +445,8 @@ def simulate_trades(
             if filled is None:
                 continue
             ret, exit_px, reason = filled.ret, filled.exit_px, filled.reason
-            entry, tp, sl, side = setup.entry, setup.tp, setup.sl, setup.side
+            entry = float(filled.fill_px) if filled.fill_px is not None else setup.entry
+            tp, sl, side = setup.tp, setup.sl, setup.side
             recs.append(
                 {
                     "date": pd.Timestamp(date),

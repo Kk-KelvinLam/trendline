@@ -655,7 +655,7 @@ def _score_card(card: dict, bar: pd.Series, bars=None) -> dict:
             filled = fill_fade_bars(side, entry, tp, sl, bars)
             rec["fill_source"] = "5m"
         else:
-            # No 5m: miss. Daily OHLC cannot enforce the 12:30 ET entry cutoff.
+            # No 5m: miss. Daily OHLC cannot enforce the 10:00 ET entry cutoff.
             filled = None
             rec["fill_source"] = None
         if filled is None:
@@ -669,7 +669,13 @@ def _score_card(card: dict, bar: pd.Series, bars=None) -> dict:
             rec["fill"] = filled.reason
             rec["ret"] = float(filled.ret)
             rec["exit"] = float(filled.exit_px)
-            rec["entry"] = entry
+            # Gap-open fill: resting limit already marketable → use the open.
+            if filled.fill_px is not None:
+                rec["theoretical_entry"] = entry
+                rec["entry"] = float(filled.fill_px)
+                rec["gap_open_entry"] = True
+            else:
+                rec["entry"] = entry
             rec["entry_ts"] = filled.entry_ts
             rec["exit_ts"] = filled.exit_ts
     return rec
@@ -683,7 +689,8 @@ def realize_once(
     """Score current on-disk cards against the next session in ohlcv. Idempotent per asof.
 
     Paper fills use America/New_York RTH 5-minute bars only (entry must print
-    before 12:30 ET). Missing 5m is a miss — no daily OHLC fallback.
+    before 10:00 ET / first 30 minutes). Missing 5m is a miss — no daily OHLC
+    fallback. No take-profit; stop-loss kept; gap-open fills at the open.
     Pass ``bars_by_ticker`` to inject bars (tests) and skip Yahoo.
     """
     ledger = ledger or load_ledger()

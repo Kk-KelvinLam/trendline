@@ -54,14 +54,16 @@ def test_realize_is_idempotent():
 
 def test_fill_fee_math():
     from trendline.ibkr_fees import roundtrip_fees
+    # No TP: short touches entry then flattens at next_close (prior-close level ignored).
     filled = fill_fade(-1, 102.0, 100.0, 104.0, 101.0, 102.5, 99.5, 100.5)
     assert filled is not None
     ret, exit_px, reason = filled.ret, filled.exit_px, filled.reason
-    assert reason == "tp"
+    assert reason == "close"
+    assert exit_px == 100.5
     shares = 40
     fee = roundtrip_fees(-1, shares, 102.0, exit_px)["total"]
     pnl = shares * (exit_px - 102.0) * -1 - fee
-    assert abs(pnl - (80 - fee)) < 1e-6
+    assert abs(pnl - (60 - fee)) < 1e-6
     assert fee >= 2.0
 
 

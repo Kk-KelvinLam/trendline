@@ -1,15 +1,18 @@
-"""Intraday fade: touch predicted High/Low, take profit at prior close.
+"""Intraday fade: touch predicted High/Low; no take-profit; stop-loss kept.
 
 High-win-rate setup. Fade side is the High/Low side with more room back to
 prior close. For sector/stock, Close q50 must agree with that side
 (+10bps long / -10bps short) or the card flattens — Close cannot flip the side.
 Paper ledger uses RTH 5-minute bars (``fill_fade_bars``) and only opens if the
-trigger prints before 12:30 America/New_York. Daily OHLC ``fill_fade`` remains
-the walk-forward simulator. Conservative fill: if stop and target both print
-in the same bar, stop wins. If a later bar *opens through* the stop, fill at
-that open (gap slippage — not the theoretical stop). If the trigger fills but
-neither TP nor SL prints, flatten at the last bar close (same-day book; no
-overnight). Skip if the session open gapped through the trigger.
+trigger prints before 10:00 America/New_York (first 30 minutes of RTH). Daily
+OHLC ``fill_fade`` remains the walk-forward simulator.
+
+Conservative fill: stop wins when it prints. If a later bar *opens through*
+the stop, fill at that open (gap slippage — not the theoretical stop). No
+take-profit: if still open, flatten at the last bar close (same-day book; no
+overnight). If the session open is already through the trigger, a resting
+limit fills at that open (not skipped). If that open is already through the
+stop, exit immediately at the open.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ class FadeSetup:
     room: float
     reason: str
 
+
 @dataclass(frozen=True)
 class FillResult:
     ret: float
@@ -46,6 +50,8 @@ class FillResult:
     reason: str
     entry_ts: str | None = None  # America/New_York ISO when known (5m)
     exit_ts: str | None = None
+    # Actual fill price when it differs from the theoretical limit (gap-open).
+    fill_px: float | None = None
 
 
 def _fmt_ts(ts) -> str | None:
@@ -88,7 +94,6 @@ def _past_entry_cutoff(ts) -> bool:
         return False
     hh, mm = PAPER_ENTRY_CUTOFF_ET
     return clock >= time(hh, mm)
-
 
 
 def predicted_range(close: float, q90h: float, q10l: float) -> float:
@@ -172,6 +177,10 @@ def gapped_through(side: int, next_open: float, entry: float) -> bool:
     return True
 
 
+def _side_ret(side: int, exit_px: float, fill_px: float) -> float:
+    return (exit_px / fill_px - 1.0) if side == 1 else (fill_px - exit_px) / fill_px
+
+
 def fill_fade(
     side: int,
     entry: float,
@@ -182,35 +191,56 @@ def fill_fade(
     next_low: float,
     next_close: float,
 ) -> FillResult | None:
-    """Daily OHLC fade fill. No intraday timestamps (entry_ts/exit_ts left None)."""
-    if side == 0 or gapped_through(side, next_open, entry):
+    """Daily OHLC fade fill. No TP; SL kept; gap-open fills at the open.
+
+    ``tp`` is accepted for call-site compat but ignored (no take-profit).
+    """
+    _ = tp
+    if side == 0:
         return None
+    if not np.isfinite(next_open) or next_open <= 0:
+        return None
+
+    def _done(exit_px: float, reason: str, fill_px: float) -> FillResult:
+        gap = fill_px if fill_px != entry else None
+        return FillResult(_side_ret(side, exit_px, fill_px), exit_px, reason, fill_px=gap)
+
+    if gapped_through(side, next_open, entry):
+        fill_px = float(next_open)
+        # Open already through stop → exit at open.
+        if side == 1 and next_open <= sl:
+            return _done(next_open, "sl", fill_px)
+        if side == -1 and next_open >= sl:
+            return _done(next_open, "sl", fill_px)
+        hit_sl = (next_low <= sl) if side == 1 else (next_high >= sl)
+        if hit_sl:
+            return _done(sl, "sl", fill_px)
+        return _done(next_close, "close", fill_px)
+
     if side == 1:
         if next_low > entry:
             return None
+        if next_open <= sl:
+            return _done(next_open, "sl", entry)
         hit_sl = next_low <= sl
-        hit_tp = next_high >= tp
         if hit_sl:
-            return FillResult(sl / entry - 1.0, sl, "sl")
-        if hit_tp:
-            return FillResult(tp / entry - 1.0, tp, "tp")
-        return FillResult(next_close / entry - 1.0, next_close, "close")
+            return _done(sl, "sl", entry)
+        return _done(next_close, "close", entry)
+
     if next_high < entry:
         return None
+    if next_open >= sl:
+        return _done(next_open, "sl", entry)
     hit_sl = next_high >= sl
-    hit_tp = next_low <= tp
     if hit_sl:
-        return FillResult((entry - sl) / entry, sl, "sl")
-    if hit_tp:
-        return FillResult((entry - tp) / entry, tp, "tp")
-    return FillResult((entry - next_close) / entry, next_close, "close")
+        return _done(sl, "sl", entry)
+    return _done(next_close, "close", entry)
 
 
 def _ohlc(bar) -> tuple[float, float, float, float]:
     if isinstance(bar, dict):
         return float(bar["open"]), float(bar["high"]), float(bar["low"]), float(bar["close"])
     return float(bar["open"]), float(bar["high"]), float(bar["low"]), float(bar["close"])
-
 
 
 def _as_bar_seq(bars) -> list[tuple]:
@@ -244,18 +274,24 @@ def fill_fade_bars(
 ) -> FillResult | None:
     """Walk RTH (or any ordered) OHLC bars for a same-session fade fill.
 
-    Gap-through uses the *first* bar open (session open). Until filled, long
-    triggers on low<=entry / short on high>=entry at price=entry. After fill
-    (including the fill bar): SL if hit else TP; both in the same bar → SL.
-    Still open on the last bar → flatten at that close (reason=close).
-    Prints of TP/SL *before* the entry fill are ignored.
+    Gap-through entry uses the *first* bar open: resting limit fills at that
+    open (not skipped). Until filled the normal way, long triggers on
+    low<=entry / short on high>=entry at price=entry. After fill (including
+    the fill bar): SL only — no take-profit. Both SL and a theoretical TP in
+    the same bar → SL. Still open on the last bar → flatten at that close
+    (reason=close). Prints of levels *before* the entry fill are ignored.
     If the bar index has America/New_York timestamps, a first touch at or
-    after 12:30 ET is ignored (no new entry). Management after a morning
-    fill still runs until the last bar.
+    after PAPER_ENTRY_CUTOFF_ET (10:00 ET) is ignored (no new entry).
+    Management after a morning fill still runs until the last bar.
+    Gap-open fills at 09:30 are before this cutoff.
+
+    ``tp`` is accepted for call-site compat but ignored (no take-profit).
 
     Returns ``FillResult`` with America/New_York ``entry_ts`` / ``exit_ts`` when
-    the bar index carries timestamps (Yahoo 5m).
+    the bar index carries timestamps (Yahoo 5m). ``fill_px`` is set when the
+    actual entry differs from the theoretical limit (gap-open fill).
     """
+    _ = tp
     if side == 0:
         return None
     seq = _as_bar_seq(bars)
@@ -264,11 +300,45 @@ def fill_fade_bars(
 
     first_ts, first_bar = seq[0]
     first_open, _, _, _ = _ohlc(first_bar)
-    if gapped_through(side, first_open, entry):
+    if not np.isfinite(first_open) or first_open <= 0:
         return None
 
-    def _done(ret: float, exit_px: float, reason: str, entry_ts, exit_ts) -> FillResult:
-        return FillResult(ret, exit_px, reason, _fmt_ts(entry_ts), _fmt_ts(exit_ts))
+    def _done(exit_px: float, reason: str, entry_ts, exit_ts, fill_px: float) -> FillResult:
+        gap = float(fill_px) if float(fill_px) != float(entry) else None
+        return FillResult(
+            _side_ret(side, exit_px, fill_px),
+            exit_px,
+            reason,
+            _fmt_ts(entry_ts),
+            _fmt_ts(exit_ts),
+            fill_px=gap,
+        )
+
+    def _manage(fill_px: float, ts, bar, entry_ts) -> FillResult | None:
+        o, h, l, _c = _ohlc(bar)
+        if side == 1 and o <= sl:
+            return _done(o, "sl", entry_ts, ts, fill_px)
+        if side == -1 and o >= sl:
+            return _done(o, "sl", entry_ts, ts, fill_px)
+        hit_sl = (l <= sl) if side == 1 else (h >= sl)
+        if hit_sl:
+            return _done(sl, "sl", entry_ts, ts, fill_px)
+        return None
+
+    if gapped_through(side, first_open, entry):
+        if _past_entry_cutoff(first_ts):
+            return None
+        fill_px = float(first_open)
+        res = _manage(fill_px, first_ts, first_bar, first_ts)
+        if res is not None:
+            return res
+        for ts, bar in seq[1:]:
+            res = _manage(fill_px, ts, bar, first_ts)
+            if res is not None:
+                return res
+        last_ts, last_bar = seq[-1]
+        last_close = _ohlc(last_bar)[3]
+        return _done(last_close, "close", first_ts, last_ts, fill_px)
 
     filled = False
     entry_ts = None
@@ -280,55 +350,22 @@ def fill_fade_bars(
             if side == 1:
                 if l > entry:
                     continue
-                filled = True
             else:
                 if h < entry:
                     continue
-                filled = True
+            filled = True
             entry_ts = ts
-            # Same-bar: if open already through stop, gap-fill at open.
-            if side == 1 and o <= sl:
-                return _done(o / entry - 1.0, o, "sl", entry_ts, ts)
-            if side == -1 and o >= sl:
-                return _done((entry - o) / entry, o, "sl", entry_ts, ts)
-            if side == 1:
-                hit_sl = l <= sl
-                hit_tp = h >= tp
-            else:
-                hit_sl = h >= sl
-                hit_tp = l <= tp
-            if hit_sl:
-                ret = (sl / entry - 1.0) if side == 1 else (entry - sl) / entry
-                return _done(ret, sl, "sl", entry_ts, ts)
-            if hit_tp:
-                ret = (tp / entry - 1.0) if side == 1 else (entry - tp) / entry
-                return _done(ret, tp, "tp", entry_ts, ts)
+            res = _manage(entry, ts, bar, entry_ts)
+            if res is not None:
+                return res
             continue
 
-        # Post-entry management. Gap-through stop → next executable = bar open.
-        if side == 1:
-            if o <= sl:
-                return _done(o / entry - 1.0, o, "sl", entry_ts, ts)
-            hit_sl = l <= sl
-            hit_tp = h >= tp
-            if hit_sl:
-                return _done(sl / entry - 1.0, sl, "sl", entry_ts, ts)
-            if hit_tp:
-                return _done(tp / entry - 1.0, tp, "tp", entry_ts, ts)
-        else:
-            if o >= sl:
-                return _done((entry - o) / entry, o, "sl", entry_ts, ts)
-            hit_sl = h >= sl
-            hit_tp = l <= tp
-            if hit_sl:
-                return _done((entry - sl) / entry, sl, "sl", entry_ts, ts)
-            if hit_tp:
-                return _done((entry - tp) / entry, tp, "tp", entry_ts, ts)
+        res = _manage(entry, ts, bar, entry_ts)
+        if res is not None:
+            return res
 
     if not filled:
         return None
     last_ts, last_bar = seq[-1]
     last_close = _ohlc(last_bar)[3]
-    if side == 1:
-        return _done(last_close / entry - 1.0, last_close, "close", entry_ts, last_ts)
-    return _done((entry - last_close) / entry, last_close, "close", entry_ts, last_ts)
+    return _done(last_close, "close", entry_ts, last_ts, entry)

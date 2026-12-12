@@ -44,6 +44,29 @@ st.set_page_config(page_title="Trendline · 美股翌日預測", page_icon="📈
 
 DISCLAIMER = "本頁為量化模型輸出，並非投資建議。過往回測不代表未來表現。Model output, not investment advice."
 
+# Newest first. Keep an initial entry that describes the live rules before the first change.
+RULE_CHANGELOG = [
+    {
+        "date": "2026-12-12",
+        "changes": [
+            "三族一齊：取消「開市已穿過入場價唔追」；開市已穿過理論入場價時，以 09:30 ET 開市價成交（resting limit 已可成交）。",
+            "若開市價已穿過止蝕，即刻以開市價止蝕出場。",
+            "取消止賺（唔再以前收作 take-profit）；保留止蝕；未止蝕則喺當日最後一根常規時段 5 分鐘 K 收市平倉（含提早收市日）。",
+            "入場只限開市頭 30 分鐘：只接受 09:30–09:55 ET 開始嘅 5 分鐘 K 觸發；已入場倉位 10:00 後仍可管理至收市。",
+        ],
+    },
+    {
+        "date": "initial",
+        "changes": [
+            "淡區間入場（觸預測 High/Low q50），三族無 Close q50 方向閘。",
+            "開市已穿過入場價唔追（gap through → miss，唔追價）。",
+            "有止賺（前收）同止蝕；未中止盈／止損則當日收市平倉，唔留過夜。",
+            "入場截止 12:30 America/New_York（bar start）；只認常規時段 5 分鐘 K，缺 5m 當錯過、不回退日 K。",
+            "紙上三戶口各 HK$500,000 + VOO 買入持有基準。",
+        ],
+    },
+]
+
 FAMILY_PAGES = {
     "流水": ("ledger", None),
     "共用模型": ("shared", CARDS_SHARED_PATH),
@@ -398,8 +421,14 @@ def main() -> None:
     _sync_pins_storage()
     _ensure_pinned_state()
     st.title("Trendline")
-    st.caption("美股收市後 · 盤中觸價淡區間（止盈前收）。S&P 500 全數訓練 / 顯示當日成交額最大 100 隻；入書另要全市場 MAE 排名 ≤ 200")
+    st.caption("美股收市後 · 盤中觸價淡區間（唔做止賺，保留止蝕；開市頭 30 分鐘入場）。S&P 500 全數訓練 / 顯示當日成交額最大 100 隻；入書另要全市場 MAE 排名 ≤ 200")
     st.warning(DISCLAIMER)
+    with st.expander("規則改動紀錄", expanded=False):
+        for item in RULE_CHANGELOG:
+            label = "初始規則" if item["date"] == "initial" else item["date"]
+            st.markdown(f"**{label}**")
+            for line in item["changes"]:
+                st.markdown(f"- {line}")
 
     page_opts = list(FAMILY_PAGES.keys())
     # Landing page: 流水 / ledger (first in FAMILY_PAGES).
@@ -440,7 +469,9 @@ def main() -> None:
     if key == "shared":
         st.caption(
             "現有規則（共用）：淡區間入場，無 Close q50 方向閘。"
-            "開市已穿過入場價唔追。"
+            "唔做開市價審查：開市已穿過入場價就以 09:30 ET 開市價成交。"
+            "唔做止賺；保留止蝕；未止蝕則當日最後一根 5 分鐘 K 收市平倉。"
+            "入場只限開市頭 30 分鐘（10:00 ET 前）。"
             "近期綜合 MAE（0.4 High＋0.4 Low＋0.2 Close；20 日、至少 10 個樣本）高於 2.5% 則整張觀望；"
             "高於 1.8% 則唔標高信心。"
             "High/Low 優於基準只係標籤（票或整體贏 ATR 基準就允許出牌），唔因此觀望。"
@@ -449,7 +480,9 @@ def main() -> None:
     elif key == "sector":
         st.caption(
             "現有規則（行業）：淡區間入場，無 Close q50 方向閘（同共用）。"
-            "開市已穿過入場價唔追。"
+            "唔做開市價審查：開市已穿過入場價就以 09:30 ET 開市價成交。"
+            "唔做止賺；保留止蝕；未止蝕則當日最後一根 5 分鐘 K 收市平倉。"
+            "入場只限開市頭 30 分鐘（10:00 ET 前）。"
             "近期綜合 MAE（0.4 High＋0.4 Low＋0.2 Close；20 日、至少 10 個樣本）高於 2.5% 則整張觀望；"
             "高於 1.8% 則唔標高信心。"
             "High/Low 優於基準只係標籤，唔因此觀望。"
@@ -458,7 +491,10 @@ def main() -> None:
     elif key == "stock":
         st.caption(
             "現有規則（個股）：淡區間入場，無 Close q50 方向閘（同共用）。"
-            "薄歷史票會 fallback 共用模型。開市已穿過入場價唔追。"
+            "薄歷史票會 fallback 共用模型。"
+            "唔做開市價審查：開市已穿過入場價就以 09:30 ET 開市價成交。"
+            "唔做止賺；保留止蝕；未止蝕則當日最後一根 5 分鐘 K 收市平倉。"
+            "入場只限開市頭 30 分鐘（10:00 ET 前）。"
             "近期綜合 MAE（0.4 High＋0.4 Low＋0.2 Close）高於 2.5% 則整張觀望；高於 1.8% 則唔標高信心。"
             "High/Low 優於基準只係標籤，唔因此觀望。"
             "三套系統賽馬以流水權益為準，勝率只供參考。"
@@ -835,11 +871,12 @@ def _format_plan_distance_cols(df: pd.DataFrame) -> pd.DataFrame:
 
 def _render_ledger() -> None:
     st.subheader("流水 · 三戶口賽馬")
-    st.warning("紙上模擬，未接券商。三個模型同 VOO 基準各 HK$500,000。入場當日一定平倉，未中止盈／止損就用當日收市價出場，唔留過夜。")
+    st.warning("紙上模擬，未接券商。三個模型同 VOO 基準各 HK$500,000。入場當日一定平倉；唔做止賺，未中止蝕就用當日最後一根 5 分鐘 K 收市價出場，唔留過夜。")
     st.caption(
         "對賬路徑：只認美股常規時段 5 分鐘 bar；"
-        "觸價要喺美股 12:30 前入場，之後先到價當錯過。"
-        "缺 5m、或者開市已穿過入場價，亦當錯過，不回退日 K。"
+        "觸價要喺美股開市頭 30 分鐘（10:00 ET 前）入場，之後先到價當錯過。"
+        "開市已穿過入場價 → 以 09:30 ET 開市價成交（唔再當錯過）。"
+        "缺 5m 當錯過，不回退日 K。"
         "Nightly 先用磁碟上舊卡結算，再寫新卡；新卡要下一轉先入流水。"
         "當日 S&P 真實 Close 少過 90% 則 skip 結算同出卡。"
         "Walk-forward OOS 仍用日 K。"
@@ -1014,7 +1051,7 @@ def _render_ledger() -> None:
     else:
         st.caption(
             "按模型分頁。出入場時間為香港時間。"
-            "美股 12:30 或之後先到價、或缺 5m，唔入呢度。"
+            "美股 10:00 ET 或之後先到價、或缺 5m，唔入呢度。"
             "下面百分比係該族全部成交累計（唔係單日），分母＝該頁成交筆數。"
         )
 
@@ -1378,7 +1415,8 @@ def _render_card(card: dict, *, family: str = "shared") -> None:
         st.info(f"入場：無　·　原因：{card.get('reason')}")
     else:
         st.success(
-            f"入場：{card.get('entry')} {_fmt_px(card.get('entry_px'))}　·　止盈前收 {_fmt_px(card.get('tp'))}　·　止損 {_fmt_px(card.get('sl'))}"
+            f"入場：{card.get('entry')} {_fmt_px(card.get('entry_px'))}　·　"
+            f"唔做止賺（前收參考 {_fmt_px(card.get('tp'))}）　·　止損 {_fmt_px(card.get('sl'))}"
         )
     err = card.get("recent_error") or {}
     scope = err.get("scope") or ("recent" if err.get("n") else "none")
