@@ -19,10 +19,10 @@ Model output, not investment advice. Past backtests do not predict future result
 | Quantiles | q10 / q50 / q90 on *returns vs prior close*, then converted to price levels. No LSTM. |
 | Features | Known at prior close only: 1/5/20d returns, overnight gap, ATR, Parkinson vol, dollar-volume z-score, distance to 20/50/200 MAs, plus SPY / VIX / sector ETF. |
 | Baseline | Close = prior close; High / Low = prior close ± 1×ATR. |
-| Cards | Three JSON sets. **Fade to prior close:** touch predicted High/Low q50 during the next session, TP = prior close, SL = q10/q90 or 1×ATR. Range gate allows a side if the **ticker or the overall** High/Low model beats the ATR baseline — failing the *ticker* flag only labels the card, it does not flatten. **Close gate:** all three live books skip it (same as shared). High/Low fade room picks the side. **Recent Close MAE** (20 sessions, ≥10 labels) above 2.5% hard-flats the card; above 1.8% strips `high_confidence`. No chase if the session **open** is already through the trigger. The three live books are a system horse race (model + gates + execution); pick by realized equity, not MAE or headline hit rate. |
-| Paper ledger | Three HK$500k fade books plus a **VOO buy-and-hold** book at the same start. Realize uses the **cards already on disk** (last night's list) against the next session; new cards written later in the same job are for the *following* session. Fills: RTH **5-minute** bars only, entry must print **before 12:30 America/New_York**; later prints, missing 5m, or an open that gaps through the trigger are misses (no daily-OHLC fallback). Flatten same day. Cards are the prior-session **dollar-volume top 100**. The UI «下一轉計劃» is the **sized book** (≤20 names in the full-S&P recent MAE top 200), not the miss list. Headline hit rate is on all directional *signals* (pre-fee, including names not sized into the book). Ledger High/Low/Close MAE$ is next-session price error, not the card recent-MAE%. VOO is bought once at the **2026-09-14 open** (whole shares, leftover cash, no fee) and marked `shares × session close + cash`. The VOO metric delta is **cumulative P&L vs HK$500k**, not a same-day change. Nightly syncs VOO even when fade realize is skipped. Pick a live system by realized equity vs VOO, not MAE. |
+| Cards | Three JSON sets. **Fade toward prior close:** touch predicted High/Low q50 during the next session. **No take-profit**; SL = q10/q90 or 1×ATR; flatten at last RTH 5m close if still open. Range gate allows a side if the **ticker or the overall** High/Low model beats the ATR baseline — failing the *ticker* flag only labels the card, it does not flatten. **Close gate:** all three live books skip it (same as shared). High/Low fade room picks the side. **Recent Close MAE** (20 sessions, ≥10 labels) above 2.5% hard-flats the card; above 1.8% strips `high_confidence`. If the session **open** is already through the trigger, fill at that open (resting limit). The three live books are a system horse race (model + gates + execution); pick by realized equity, not MAE or headline hit rate. |
+| Paper ledger | Three HK$500k fade books plus a **VOO buy-and-hold** book at the same start. Realize uses the **cards already on disk** (last night's list) against the next session; new cards written later in the same job are for the *following* session. Fills: RTH **5-minute** bars only, entry must print **before 10:00 America/New_York** (first 30 minutes); later prints or missing 5m are misses (no daily-OHLC fallback). If the open gaps through the trigger, fill at the **09:30 ET open**. No take-profit; stop-loss kept; flatten same day at last RTH 5m close. Cards are the prior-session **dollar-volume top 100**. The UI «下一轉計劃» is the **sized book** (≤20 names in the full-S&P recent MAE top 200), not the miss list. Headline hit rate is on all directional *signals* (pre-fee, including names not sized into the book). Ledger High/Low/Close MAE$ is next-session price error, not the card recent-MAE%. VOO is bought once at the **2026-09-14 open** (whole shares, leftover cash, no fee) and marked `shares × session close + cash`. The VOO metric delta is **cumulative P&L vs HK$500k**, not a same-day change. Nightly syncs VOO even when fade realize is skipped. Pick a live system by realized equity vs VOO, not MAE. |
 | Scoreboard | `scoreboard.json`: per family × High/Low/Close × fold — MAE$, MAPE, coverage (+ overall). |
-| Backtest | Expanding walk-forward with a **5-session purge** between train and test. WF trade sim still uses daily OHLC fills and does not apply the paper 12:30 cutoff. |
+| Backtest | Expanding walk-forward with a **5-session purge** between train and test. WF trade sim still uses daily OHLC fills and does not apply the paper 10:00 cutoff. |
 
 ---
 
@@ -35,7 +35,7 @@ Streamlit radio:
 3. **個股模型** — per-stock（無 Close 方向閘，同共用；薄歷史 fallback shared）  
 4. **釘選對照** — pin tickers and compare the three families side by side  
 5. **計分板** — fold-by-fold High/Low/Close MAE horse race  
-6. **流水** — 三本模擬戶口各 HK$500,000 + VOO；5m、12:30 ET 前到價、開市穿過唔追；「下一轉計劃」= 已 sizing 名單（≤20），唔係錯過名單  
+6. **流水** — 三本模擬戶口各 HK$500,000 + VOO；5m、開市頭 30 分鐘入場、開市穿價以開市價成交、唔做止賺保留止蝕；「下一轉計劃」= 已 sizing 名單（≤20），唔係錯過名單  
 
 ```bash
 python3 -m venv .venv
@@ -88,7 +88,7 @@ Model dumps under `data/artifacts/models/` are **tracked** (needed for weekday n
 
 | When | What |
 | --- | --- |
-| 04:15 UTC / 12:15 HKT Tue–Sat | **Delta** OHLCV. If the session has &lt;90% S&P names with a real Close, **skip ledger and cards**. Otherwise: realize the **existing** cards on 5m / 12:30 ET, then infer new cards. Does **not** commit `ohlcv.parquet`. |
+| 04:15 UTC / 12:15 HKT Tue–Sat | **Delta** OHLCV. If the session has &lt;90% S&P names with a real Close, **skip ledger and cards**. Otherwise: realize the **existing** cards on 5m / first-30-min entry, then infer new cards. Does **not** commit `ohlcv.parquet`. |
 | 11:15 UTC / 19:15 HKT Sunday | Three-family walk-forward retrain. **First Sunday of the month:** refresh S&P list + **full** OHLCV pull and commit the single parquet (housekeep: ~12 blobs/year). Other Sundays keep delta and skip the parquet commit. |
 | Actions → Nightly cards → Run workflow | Manual, optional full retrain |
 

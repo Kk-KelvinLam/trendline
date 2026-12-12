@@ -14,10 +14,16 @@ def test_rejects_close_direction_without_range_edge():
     assert s.reason == "range_model_does_not_beat_baseline"
 
 
-def test_skip_gap_through_no_chase():
+def test_gapped_through_helper_and_gap_open_fill():
     assert gapped_through(1, 97.0, 98.0) is True
     assert gapped_through(-1, 103.0, 102.0) is True
-    assert fill_fade(1, 98.0, 100.0, 96.0, 97.0, 101.0, 96.5, 99.0) is None
+    # Open through entry → fill at open; no TP → flatten at close.
+    filled = fill_fade(1, 98.0, 100.0, 96.0, 97.0, 101.0, 96.5, 99.0)
+    assert filled is not None
+    assert filled.fill_px == 97.0
+    assert filled.reason == "close"
+    assert filled.exit_px == 99.0
+    assert abs(filled.ret - (99.0 / 97.0 - 1.0)) < 1e-12
 
 
 def test_conservative_stop_if_both_print():
