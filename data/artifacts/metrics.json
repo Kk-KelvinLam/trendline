@@ -179,23 +179,23 @@
   "dir_acc_vs_next_open": 0.5126222915791369,
   "dir_acc_vs_next_open_baseline": 0.5133301077561464,
   "trading": {
-    "n_trades": 5020,
-    "hit_rate": 0.803187250996016,
-    "payoff": 0.7601167035682951,
-    "avg_return": 0.0066953740013096855,
-    "sharpe": 16.92195366224584,
-    "max_dd": -0.03746509793121622,
-    "turnover": 9.580152671755725
+    "n_trades": 5022,
+    "hit_rate": 0.5268817204301075,
+    "payoff": 1.06697931080634,
+    "avg_return": 0.0012609169372842853,
+    "sharpe": 2.1743136859826135,
+    "max_dd": -0.078945817800946,
+    "turnover": 9.583969465648854
   },
   "tickers_beating_baseline": 107,
   "tickers_evaluated": 500,
   "primary_family": "shared",
   "data": {
     "tickers": 517,
-    "rows": 503581,
+    "rows": 506156,
     "min_date": "2023-01-03",
-    "max_date": "2026-12-04",
-    "days_median": 985
+    "max_date": "2026-12-11",
+    "days_median": 990
   },
   "scoreboard_headline": {
     "shared": {
