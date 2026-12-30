@@ -451,20 +451,32 @@ def _as_naive_day(ts) -> pd.Timestamp:
     return pd.Timestamp(ts).tz_localize(None).normalize()
 
 
+# NYSE full-day closures: https://www.nyse.com/markets/hours-calendars
+# Early-close days remain trading sessions. Extend this calendar before 2030.
+_NYSE_HOLIDAYS = frozenset({
+    '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
+    '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31',
+    '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+    '2028-01-17', '2028-02-21', '2028-04-14', '2028-05-29', '2028-06-19',
+    '2028-07-04', '2028-09-04', '2028-11-23', '2028-12-25',
+    '2029-01-01', '2029-01-15', '2029-02-19', '2029-03-30', '2029-05-28',
+    '2029-06-19', '2029-07-04', '2029-09-03', '2029-11-22', '2029-12-25',
+})
+
+
 def expected_equity_session(end: str | None = None) -> pd.Timestamp:
-    """Last weekday Yahoo should already have published for a post-close nightly.
+    """Last NYSE session Yahoo should already have published for a post-close nightly.
 
     ``yfinance`` ``end`` is exclusive → last includable calendar day is end-1.
-    With ``end=None`` (nightly fetch), use **yesterday** rolled to a weekday, not
+    With ``end=None`` (nightly fetch), use **yesterday** rolled to a trading day, not
     today — Actions runs Tue–Sat morning HKT after the prior US cash session.
-    US holidays are not calendared; a holiday may briefly look "stale" and
-    trigger Stooq (usually empty / harmless).
     """
     if end:
         d = _as_naive_day(end) - pd.Timedelta(days=1)
     else:
         d = _as_naive_day(pd.Timestamp.today()) - pd.Timedelta(days=1)
-    while int(d.weekday()) >= 5:
+    while int(d.weekday()) >= 5 or d.date().isoformat() in _NYSE_HOLIDAYS:
         d -= pd.Timedelta(days=1)
     return d
 
